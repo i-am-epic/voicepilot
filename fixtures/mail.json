@@ -1,0 +1,9 @@
+{"app":"Mail","window":"Inbox – 3 unread","elements":[
+{"kind":"button","name":"Get Mail"},{"kind":"button","name":"New Message"},{"kind":"button","name":"Archive"},
+{"kind":"button","name":"Delete"},{"kind":"button","name":"Junk"},{"kind":"button","name":"Reply"},
+{"kind":"button","name":"Reply All"},{"kind":"button","name":"Forward"},{"kind":"button","name":"Flag"},
+{"kind":"search","name":"Search"},{"kind":"row","name":"Sam Lee, Budget review, Yesterday"},
+{"kind":"row","name":"Priya Nair, Lunch Friday?, 9:41 AM"},{"kind":"row","name":"Apple, Your receipt, Monday"},
+{"kind":"heading","name":"Budget review"},{"kind":"text","name":"From: Sam Lee"},
+{"kind":"text","name":"Hi, we're 12% over budget on the Q4 campaign. Can you review by Thursday?"},
+{"kind":"menu","name":"File"},{"kind":"menu","name":"Edit"},{"kind":"menu","name":"View"},{"kind":"menu","name":"Mailbox"},{"kind":"menu","name":"Message"}]}

@@ -1,0 +1,7 @@
+{"app":"System Settings","window":"Appearance","elements":[
+{"kind":"search","name":"Search"},{"kind":"row","name":"Wi-Fi"},{"kind":"row","name":"Bluetooth"},{"kind":"row","name":"Network"},
+{"kind":"row","name":"Notifications"},{"kind":"row","name":"Sound"},{"kind":"row","name":"Focus"},{"kind":"row","name":"General"},
+{"kind":"row","name":"Appearance"},{"kind":"row","name":"Accessibility"},{"kind":"row","name":"Displays"},{"kind":"row","name":"Wallpaper"},
+{"kind":"row","name":"Battery"},{"kind":"heading","name":"Appearance"},{"kind":"button","name":"Light"},{"kind":"button","name":"Dark"},
+{"kind":"button","name":"Auto"},{"kind":"popup","name":"Text size","value":"Default"},{"kind":"popup","name":"Accent color","value":"Multicolor"},
+{"kind":"checkbox","name":"Allow wallpaper tinting in windows"}]}
