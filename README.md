@@ -41,6 +41,7 @@ Hold **Right Option**, talk, release. **Esc** stops whatever it's doing.
 | "open the calculator, type 13 plus 14" | Opens Calculator and types `13+14` with real key presses | No |
 | "calculate 13 times 7" | Types `13*7=` into Calculator | No |
 | "what's 15 percent of 80?" | Works it out and says "12" | No |
+| "reduce the volume", "louder", "a bit quieter", "set volume to 30%", "mute" | Changes the Mac's output volume (Core Audio) | No |
 | "run my morning shortcut" | Runs a Shortcut from the Shortcuts app | No |
 | "open Safari and then go to apple.com" | Runs several built-in commands in order | No |
 | "turn on dark mode", "reply to Sam saying thanks" | Apple's model plans the steps from what's on screen | Yes |

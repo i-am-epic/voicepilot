@@ -21,6 +21,7 @@ enum Intent: CustomStringConvertible {
   case calculate(String)  // type it into Calculator
   case solve(String)      // just say the answer
   case again
+  case volume(by: Int?, to: Int?, mute: Bool?)  // Mac output volume, 0–100
 
   var description: String {
     switch self {
@@ -44,6 +45,10 @@ enum Intent: CustomStringConvertible {
     case .calculate(let s): return "calculate \(s) in Calculator"
     case .solve(let s): return "work out \(s)"
     case .again: return "again"
+    case .volume(let by, let to, let mute):
+      if let mute { return mute ? "mute" : "unmute" }
+      if let to { return "volume to \(to)%" }
+      return "volume \((by ?? 0) >= 0 ? "up" : "down") \(abs(by ?? 0))"
     }
   }
 }
@@ -235,12 +240,38 @@ enum Commands {
     return compact
   }
 
+  /// "reduce the volume", "turn it up a lot", "louder", "mute", "set volume to 40 percent".
+  static func volume(_ raw: String) -> Intent? {
+    var s = " " + raw.replacingOccurrences(of: "%", with: " percent") + " "
+    for tail in [" on my mac", " on the mac", " on my macbook", " in macbook", " in my macbook", " on macbook", " of the mac",
+                 " of my mac", " please", " for me"] { s = s.replacingOccurrences(of: tail, with: " ") }
+    s = s.split(separator: " ").joined(separator: " ")
+    let words = Set(s.split(separator: " ").map(String.init))
+    if let first = s.split(separator: " ").first, ["type", "write", "search", "find", "enter", "google", "look"].contains(String(first)) { return nil }
+    let aboutSound = !words.isDisjoint(with: ["volume", "sound", "audio", "speakers", "louder", "quieter", "softer"])
+    if ["mute", "mute it", "unmute", "unmute it", "silence", "mute sound", "mute the sound", "mute volume", "mute the volume",
+        "mute audio", "mute the mac", "mute my mac", "unmute sound", "unmute the sound", "unmute the mac"].contains(s) {
+      return .volume(by: nil, to: nil, mute: !s.hasPrefix("unmute"))
+    }
+    guard aboutSound || ["turn it up", "turn it down", "turn it up a bit", "turn it down a bit", "turn it up a lot", "turn it down a lot"].contains(s) else { return nil }
+    if let m = match(s, #"(?:set |change |put )?(?:the )?(?:volume|sound)(?: level)?(?: to| at)? (\d{1,3})(?: percent)?"#),
+       let n = Int(m[1]) { return .volume(by: nil, to: min(n, 100), mute: nil) }
+    if s.contains("max") || s.contains("full") { return .volume(by: nil, to: 100, mute: nil) }
+    let down = !words.isDisjoint(with: ["down", "reduce", "lower", "decrease", "drop", "quieter", "softer", "less", "lessen"])
+    let up = !words.isDisjoint(with: ["up", "increase", "raise", "boost", "louder", "more", "higher"])
+    guard up != down else { return nil }
+    let step = !words.isDisjoint(with: ["lot", "much", "way"]) ? 25 : (!words.isDisjoint(with: ["bit", "little", "slightly", "touch"]) ? 5 : 10)
+    return .volume(by: down ? -step : step, to: nil, mute: nil)
+  }
+
   static func parseOne(_ raw: String, numbersShown: Bool) -> Intent? {
     let (s, original) = clean(raw)
     if s.isEmpty { return nil }
 
     if ["stop", "cancel", "never mind", "nevermind", "abort"].contains(s) { return .stop }
     if ["again", "more", "keep going", "a little more", "a bit more", "do it again", "once more"].contains(s) { return .again }
+
+    if let v = volume(s) { return v }
 
     // Corrections: "I meant Nikhil, not Nico", "no, I said Priya" → press the one they meant.
     if let m = match(s, #"(?:(?:huh|hmm|no|nope|wrong|not that)[, ]+)*(?:then )?(?:you should know )?(?:i meant|i mean|i said)(?: the)? (.+?)(?:,? not (?:the )?.+)?"#) {

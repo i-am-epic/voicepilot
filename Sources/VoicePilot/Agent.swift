@@ -198,6 +198,10 @@ final class Agent {
     if !ok { cancelled = true; throw Failure("Cancelled. Nothing was done.") }
   }
 
+  static func volume() -> (level: Int, muted: Bool) { (Int((Volume.get() * 100).rounded()), Volume.muted()) }
+  static func setVolume(_ level: Int) { Volume.set(Float(level) / 100); if level > 0 { Volume.setMuted(false) } }
+  static func setVolume(muted: Bool) { Volume.setMuted(muted) }
+
   struct Failure: Error, CustomStringConvertible { let description: String; init(_ s: String) { description = s } }
 
   private func perform(_ label: String, _ action: () -> Void) {
@@ -211,6 +215,16 @@ final class Agent {
     case .stop:
       cancelled = true
       ui?.status("Stopped")
+
+    case .volume(let by, let to, let mute):
+      let now = Agent.volume()
+      if let mute {
+        perform(mute ? "Mute" : "Unmute, volume \(now.level)%") { Agent.setVolume(muted: mute) }
+      } else {
+        let target = max(0, min(100, to ?? (now.level + (by ?? 0))))
+        perform("Volume \(now.level)% → \(target)%") { Agent.setVolume(target) }
+        if by != nil { lastRepeatable = intent }  // "again" / "more" keeps going
+      }
 
     case .again:
       guard let last = lastRepeatable else { throw Failure("Nothing to repeat.") }
