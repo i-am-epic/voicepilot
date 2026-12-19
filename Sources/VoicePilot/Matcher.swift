@@ -26,7 +26,7 @@ enum Matcher {
   static let generic: Set<String> = ["account", "accounts", "button", "link", "option", "item", "result", "results", "email",
                                      "message", "one", "tab", "page", "entry", "row", "thing", "choice"]
 
-  /// Classic Soundex: "Nickelodeon" → N243, "Nikhil" → N240. Catches speech-to-text
+  /// Classic Soundex: "Shawn" and "Sean" → S500, "Katherine" and "Kathryn" → K365. Catches speech-to-text
   /// mishearing a name as a similar-sounding word.
   static func soundex(_ word: String) -> String {
     let w = Array(word.uppercased().filter { $0.isLetter && $0.isASCII })
@@ -83,7 +83,7 @@ enum Matcher {
         let r = similarity(q, n)
         if r > 0.8 { s = max(s, r * 70) }  // forgive speech-to-text slips: "inbocks" -> "Inbox"
       }
-      if s < 40, e.isActionable, soundsLike(query, e.name) { s = 61 }  // "Nickelodeon" for "Nikhil"
+      if s < 40, e.isActionable, soundsLike(query, e.name) { s = 61 }  // "Shawn" for "Sean"
     }
     if s == 0 { return 0 }
     if e.role == "AXHeading" { s -= 25 }  // headings are labels, not things to press

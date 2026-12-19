@@ -279,7 +279,7 @@ enum Commands {
 
     if let v = volume(s) { return v }
 
-    // Corrections: "I meant Nikhil, not Nico", "no, I said Priya" → press the one they meant.
+    // Corrections: "I meant Priya, not Pia", "no, I said Sam" → press the one they meant.
     if let m = match(s, #"(?:(?:huh|hmm|no|nope|wrong|not that)[, ]+)*(?:then )?(?:you should know )?(?:i meant|i mean|i said)(?: the)? (.+?)(?:,? not (?:the )?.+)?"#) {
       if let inner = parseOne(m[1], numbersShown: numbersShown), case .nth = inner { return inner }
       return .click(m[1])
