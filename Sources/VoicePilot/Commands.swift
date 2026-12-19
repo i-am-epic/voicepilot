@@ -243,6 +243,12 @@ enum Commands {
   /// "reduce the volume", "turn it up a lot", "louder", "mute", "set volume to 40 percent".
   static func volume(_ raw: String) -> Intent? {
     var s = " " + raw.replacingOccurrences(of: "%", with: " percent") + " "
+    // "volume zero", "set the volume to fifty", "volume to half"
+    for (w, n) in [("zero", "0"), ("ten", "10"), ("twenty", "20"), ("thirty", "30"), ("forty", "40"), ("fifty", "50"),
+                   ("sixty", "60"), ("seventy", "70"), ("eighty", "80"), ("ninety", "90"), ("a hundred", "100"),
+                   ("one hundred", "100"), ("hundred", "100"), ("half", "50"), ("none", "0"), ("nothing", "0")] {
+      s = s.replacingOccurrences(of: " \(w) ", with: " \(n) ")
+    }
     for tail in [" on my mac", " on the mac", " on my macbook", " in macbook", " in my macbook", " on macbook", " of the mac",
                  " of my mac", " please", " for me"] { s = s.replacingOccurrences(of: tail, with: " ") }
     s = s.split(separator: " ").joined(separator: " ")

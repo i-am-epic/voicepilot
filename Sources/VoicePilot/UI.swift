@@ -1,3 +1,5 @@
+import ServiceManagement
+import AVFoundation
 import AppKit
 
 /// Converts accessibility coordinates (top-left origin) to AppKit's (bottom-left).
@@ -125,11 +127,22 @@ final class AppController: NSObject, NSApplicationDelegate, AgentUI {
   var busy: Task<Void, Never>?
   var pendingConfirm: CheckedContinuation<Bool, Never>?
   let pttKeyCode: UInt16 = 61  // Right Option
+  var setup: SetupWindow!
+  static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
 
   func applicationDidFinishLaunching(_ n: Notification) {
     NSApp.setActivationPolicy(.accessory)
     agent.ui = self
-    agent.log = { line in print(line); fflush(stdout); Log.write(line) }
+    setup = SetupWindow(listener: listener, brain: agent.brain)
+    agent.log = { [weak self] line in
+      print(line); fflush(stdout); Log.write(line)
+      // Feed the setup window's "Try it" step.
+      DispatchQueue.main.async {
+        guard let self, self.setup.isVisible else { return }
+        if line.hasPrefix("✓ done") { self.setup.model.tried = true; self.setup.model.result = "It worked. You're all set." }
+        else if line.hasPrefix("✗ ") { self.setup.model.result = String(line.dropFirst(2)) }
+      }
+    }
     Log.write("— VoicePilot started. Accessibility \(AX.trusted ? "on" : "off"), Apple Intelligence \(agent.brain.available ? "on" : "off")")
     if CommandLine.arguments.contains("--dev") {
       // Test mode: `VoicePilot send "…"` runs a typed request as if spoken. Off unless started with --dev.
@@ -149,20 +162,27 @@ final class AppController: NSObject, NSApplicationDelegate, AgentUI {
     hud.deny.target = self; hud.deny.action = #selector(denyTapped)
     listener.onText = { [weak self] t in DispatchQueue.main.async { self?.hud.show(status: "Listening… release Right ⌥ when done", transcript: t) } }
 
-    Task {
-      if !AX.trusted { AX.requestTrust() }
-      let mic = await Listener.requestMicrophone()
-      try? await listener.ensureModel()
-      Apps.loadShortcuts()
-      await MainActor.run {
-        var msg = "Ready. Hold Right ⌥ and talk."
-        if !AX.trusted { msg = "Turn on Accessibility for VoicePilot, then reopen it." }
-        else if !mic { msg = "Turn on the microphone for VoicePilot in System Settings." }
-        else if !agent.brain.available { msg = "Ready (built-in commands only). " + agent.brain.unavailableReason }
-        hud.show(status: "VoicePilot", transcript: msg, autoHide: 6)
-        refreshMenu()
+    Apps.loadShortcuts()
+    let micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    if !UserDefaults.standard.bool(forKey: "setupShown") || !AX.trusted || !micOK {
+      setup.show()  // walks the user through permissions instead of firing system prompts at them
+    } else {
+      Task {
+        try? await listener.ensureModel()
+        await MainActor.run {
+          var msg = "Ready. Hold Right ⌥ and talk."
+          if !agent.brain.available { msg = "Ready (built-in commands only). " + agent.brain.unavailableReason }
+          hud.show(status: "VoicePilot \(Self.version)", transcript: msg, autoHide: 5)
+        }
       }
     }
+    setup.onClose = { [weak self] in self?.refreshMenu() }
+  }
+
+  /// Opening VoicePilot again while it runs (Dock, Finder, Spotlight) shows the setup window.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    setup.show()
+    return false
   }
 
   /// macOS doesn't announce the Accessibility switch, so check every 2 s until it's on.
@@ -241,6 +261,9 @@ final class AppController: NSObject, NSApplicationDelegate, AgentUI {
       print(heard)
       Log.write(heard)
       fflush(stdout)
+      await MainActor.run {
+        if self.setup.isVisible { self.setup.model.heard = text; self.setup.model.result = "Working…"; self.setup.model.tried = false }
+      }
       await MainActor.run { self.dispatch(text) }
     }
   }
@@ -370,6 +393,18 @@ final class AppController: NSObject, NSApplicationDelegate, AgentUI {
     typeIt.target = self
     m.addItem(typeIt)
     m.addItem(.separator())
+    let setupItem = NSMenuItem(title: "Setup & things to say…", action: #selector(showSetup), keyEquivalent: ",")
+    setupItem.target = self
+    m.addItem(setupItem)
+    let login = NSMenuItem(title: "Open at login", action: #selector(toggleLogin), keyEquivalent: "")
+    login.target = self
+    login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    m.addItem(login)
+    let log = NSMenuItem(title: "Show activity log", action: #selector(openLog), keyEquivalent: "")
+    log.target = self
+    m.addItem(log)
+    m.addItem(withTitle: "VoicePilot \(Self.version)", action: nil, keyEquivalent: "")
+    m.addItem(.separator())
     let quit = NSMenuItem(title: "Quit VoicePilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     m.addItem(quit)
     statusItem.menu = m
@@ -378,6 +413,18 @@ final class AppController: NSObject, NSApplicationDelegate, AgentUI {
   @objc func openAccessibility() {
     AX.requestTrust()
     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+  }
+
+  @objc func showSetup() { MainActor.assumeIsolated { setup.show() } }
+
+  @objc func toggleLogin() {
+    MainActor.assumeIsolated { setup.model.setLaunchAtLogin(SMAppService.mainApp.status != .enabled) }
+    refreshMenu()
+  }
+
+  @objc func openLog() {
+    if !FileManager.default.fileExists(atPath: Log.url.path) { Log.write("— log opened") }
+    NSWorkspace.shared.open(Log.url)
   }
 
   @objc func toggleSpeak() { agent.speakAnswers.toggle(); refreshMenu() }

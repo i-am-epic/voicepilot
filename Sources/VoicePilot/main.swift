@@ -139,6 +139,23 @@ case "do":
   await agent.handle(positional())
   try? await Task.sleep(for: .milliseconds(300))
 
+case "render-setup":
+  // Draws the setup window to a PNG, for checking its layout. `--done` shows the finished state.
+  let out = URL(fileURLWithPath: positional())
+  let done = flag("--done")
+  await MainActor.run {
+    _ = NSApplication.shared
+    let m = SetupModel(listener: Listener(), brain: Brain(), preview: true)
+    m.inApplications = done
+    m.mic = .done
+    m.speechModel = done ? .done : .working
+    m.accessibility = done ? .done : .needed
+    m.intelligence = done ? .done : .optional
+    if done { m.heard = "Open Calculator."; m.result = "It worked. You're all set."; m.tried = true }
+    SetupWindow.render(to: out, model: m, dark: flag("--dark"))
+  }
+  print("wrote \(out.path)")
+
 case "send":
   // Only reaches an app started with --dev.
   DistributedNotificationCenter.default().postNotificationName(.init("local.voicepilot.command"), object: positional(), userInfo: nil, deliverImmediately: true)

@@ -4,18 +4,26 @@ Control your Mac by voice. Hold **Right Option**, say what you want, let go.
 
 Everything runs on your Mac: Apple's on-device speech recognition hears you, the macOS accessibility tree tells it what's on screen (no screenshots, no video), and Apple Intelligence's on-device model handles requests the built-in commands don't cover. Nothing is sent to the internet.
 
-## Set it up (5 minutes)
+## Install
 
-Needs macOS 26 or later with Apple Intelligence turned on. You don't need Xcode; the Command Line Tools are enough.
+Needs a Mac with Apple silicon and macOS 26 or later. Apple Intelligence is optional: without it, the built-in commands still work.
+
+1. Download `VoicePilot-<version>.dmg`, open it, and drag **VoicePilot** onto **Applications**.
+2. Open VoicePilot from Applications. VoicePilot isn't notarized by Apple yet, so macOS may refuse the first time: open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
+3. The setup window walks you through the microphone, the speech model download and Accessibility, then has you try a command. Tick **Open VoicePilot when I log in** if you want it always ready.
+
+VoicePilot lives in the menu bar (the waveform icon). Open it again from Applications, or choose **Setup & things to say…** from its menu, to bring the setup window back.
+
+## Build it yourself
+
+You don't need Xcode; the Command Line Tools are enough.
 
 ```bash
-./scripts/build-app.sh
-open VoicePilot.app
+./scripts/build-app.sh     # VoicePilot.app
+./scripts/make-dmg.sh      # dist/VoicePilot-<version>.dmg
 ```
 
-1. macOS asks for **Accessibility**. Open System Settings → Privacy & Security → Accessibility and switch on **VoicePilot**. This lets it read buttons and press them.
-2. macOS asks for the **Microphone**. Allow it. It's only on while you hold Right Option.
-3. Quit VoicePilot from the menu bar (the waveform icon) and open it again.
+The version lives in `VERSION`. The icon is drawn by `scripts/make-icon.swift`.
 
 **Keep the permission across rebuilds.** If your login keychain has a code-signing certificate named "VoicePilot Local", `build-app.sh` signs with it, and macOS keeps VoicePilot's Accessibility permission after every rebuild. Without it, builds are signed ad hoc and each rebuild needs the permission again. To clear a stale entry: `tccutil reset Accessibility local.voicepilot.app`.
 

@@ -4,3 +4,4 @@ VoicePilot.app/
 *.p12
 *.pem
 .DS_Store
+dist/

@@ -26,6 +26,11 @@ final class Listener {
     SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
   }
 
+  /// Whether the speech model for the locale is already on this Mac.
+  func modelInstalled() async -> Bool {
+    await AssetInventory.status(forModules: [makeTranscriber()]) == .installed
+  }
+
   /// Downloads the speech model for the locale if it isn't on the Mac yet.
   func ensureModel() async throws {
     let t = makeTranscriber()
