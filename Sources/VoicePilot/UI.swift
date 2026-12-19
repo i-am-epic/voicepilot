@@ -213,6 +213,8 @@ final class AppController: NSObject, NSApplicationDelegate, AgentUI {
   }
 
   var startTask: Task<Void, Never>?
+  var lastRequest = ""
+  var lastRequestAt = Date.distantPast
 
   func beginListening() {
     holding = true
@@ -254,6 +256,13 @@ final class AppController: NSObject, NSApplicationDelegate, AgentUI {
     }
     guard !clean.isEmpty else { hud.show(status: "Didn't catch that", transcript: "", autoHide: 1.5); return }
     if clean == "stop" || clean == "cancel" { stopEverything(); return }
+    // Saying the same thing again within 3 s (or a double press) shouldn't do it twice.
+    if clean == lastRequest, Date().timeIntervalSince(lastRequestAt) < 3 {
+      Log.write("… ignored repeat of \"\(text)\"")
+      return
+    }
+    lastRequest = clean
+    lastRequestAt = Date()
     hud.show(status: "Working…", transcript: text)
     let previous = busy
     if previous != nil { agent.cancel() }

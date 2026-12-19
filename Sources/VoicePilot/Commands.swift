@@ -17,6 +17,7 @@ enum Intent: CustomStringConvertible {
   case showNumbers, hideNumbers
   case number(Int)
   case shortcut(String)
+  case nth(Int, String)   // "the second result": 1-based, -1 = last
   case calculate(String)  // type it into Calculator
   case solve(String)      // just say the answer
   case again
@@ -39,6 +40,7 @@ enum Intent: CustomStringConvertible {
     case .hideNumbers: return "hide numbers"
     case .number(let n): return "number \(n)"
     case .shortcut(let s): return "run shortcut \(s)"
+    case .nth(let k, let noun): return "\(k == -1 ? "last" : "#\(k)") \(noun.isEmpty ? "item" : noun)"
     case .calculate(let s): return "calculate \(s) in Calculator"
     case .solve(let s): return "work out \(s)"
     case .again: return "again"
@@ -48,7 +50,7 @@ enum Intent: CustomStringConvertible {
 
 /// The built-in grammar. Anything it recognizes runs with no model and no network.
 enum Commands {
-  static let fillersStart = ["hey pilot", "hey", "ok", "okay", "please", "can you", "could you", "would you", "will you",
+  static let fillersStart = ["hey pilot", "hey", "ok", "okay", "first of all", "please", "can you", "could you", "would you", "will you",
                              "i want you to", "i want to", "i'd like to", "go ahead and", "now", "and", "then", "just"]
   static let fillersEnd = ["please", "for me", "now"]
 
@@ -195,6 +197,9 @@ enum Commands {
     if n.isEmpty { return [] }
     var out: [Part] = []
     for piece in split(original) {
+      // "First, open Notes" / "and then": sequencing words on their own do nothing.
+      let bare = Matcher.normalize(piece)
+      if ["first", "firstly", "first of all", "then", "next", "after that", "and", "ok", "okay", "so", "huh", "hmm", "um", "uh", "no", "nope", "wait", "oops"].contains(bare) { continue }
       if let i = parseOne(piece, numbersShown: numbersShown) {
         if case .intents(let prev) = out.last { out[out.count - 1] = .intents(prev + [i]) } else { out.append(.intents([i])) }
       } else {
@@ -237,6 +242,19 @@ enum Commands {
     if ["stop", "cancel", "never mind", "nevermind", "abort"].contains(s) { return .stop }
     if ["again", "more", "keep going", "a little more", "a bit more", "do it again", "once more"].contains(s) { return .again }
 
+    // Corrections: "I meant Nikhil, not Nico", "no, I said Priya" → press the one they meant.
+    if let m = match(s, #"(?:(?:huh|hmm|no|nope|wrong|not that)[, ]+)*(?:then )?(?:you should know )?(?:i meant|i mean|i said)(?: the)? (.+?)(?:,? not (?:the )?.+)?"#) {
+      if let inner = parseOne(m[1], numbersShown: numbersShown), case .nth = inner { return inner }
+      return .click(m[1])
+    }
+    // "first account", "click the second result", "open the last email", "the top one"
+    if let m = match(s, #"((?:click|tap|open|select|choose|pick|press|use|go to)(?: on)? )?(?:the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|top|bottom|1st|2nd|3rd|4th|5th)( one)?(?: (.+))?"#),
+       !(m[1].isEmpty && m[3].isEmpty && m[4].isEmpty) {  // a bare "first" means "to begin with"
+      let m = [m[0], m[2], m[4]]
+      let order = ["first": 1, "top": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
+                   "fifth": 5, "5th": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "last": -1, "bottom": -1]
+      return .nth(order[m[1]] ?? 1, m[2])
+    }
     if let m = match(s, #"scroll(?: (up|down))?(?: (a lot|a little|a bit|a little bit|slightly|more|way))?"#) {
       let dir: Int32 = m[1] == "up" ? 1 : -1
       let amount: Int32 = ["a lot", "way", "more"].contains(m[2]) ? 15 : (m[2].isEmpty ? 6 : 3)

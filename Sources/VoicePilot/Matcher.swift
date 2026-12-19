@@ -22,6 +22,48 @@ enum Matcher {
 
   struct Hit { let element: Element; let score: Double }
 
+  /// Words that say what kind of thing, not which one.
+  static let generic: Set<String> = ["account", "accounts", "button", "link", "option", "item", "result", "results", "email",
+                                     "message", "one", "tab", "page", "entry", "row", "thing", "choice"]
+
+  /// Classic Soundex: "Nickelodeon" → N243, "Nikhil" → N240. Catches speech-to-text
+  /// mishearing a name as a similar-sounding word.
+  static func soundex(_ word: String) -> String {
+    let w = Array(word.uppercased().filter { $0.isLetter && $0.isASCII })
+    guard let first = w.first else { return "" }
+    func code(_ c: Character) -> Character? {
+      switch c {
+      case "B", "F", "P", "V": return "1"
+      case "C", "G", "J", "K", "Q", "S", "X", "Z": return "2"
+      case "D", "T": return "3"
+      case "L": return "4"
+      case "M", "N": return "5"
+      case "R": return "6"
+      default: return nil
+      }
+    }
+    var out = [first]
+    var last = code(first)
+    for c in w.dropFirst() {
+      let k = code(c)
+      if let k, k != last { out.append(k) }
+      if c != "H" && c != "W" { last = k }
+      if out.count == 4 { break }
+    }
+    while out.count < 4 { out.append("0") }
+    return String(out)
+  }
+
+  static func soundsLike(_ query: String, _ name: String) -> Bool {
+    let q = tokens(query).filter { $0.count >= 4 && !generic.contains($0) }
+    let n = tokens(name).filter { $0.count >= 3 }
+    guard !q.isEmpty, q.count <= 3 else { return false }
+    return q.allSatisfy { qt in
+      let a = soundex(qt)
+      return n.contains { nt in let b = soundex(nt); return a == b || (a.prefix(3) == b.prefix(3) && a.first == b.first) }
+    }
+  }
+
   /// Scores 0–100. Exact name 100, whole-word containment ~70, partial overlap lower.
   static func score(_ query: String, _ e: Element, kindHint: [String]? = nil) -> Double {
     let q = tokens(query).joined(separator: " ")
@@ -41,8 +83,12 @@ enum Matcher {
         let r = similarity(q, n)
         if r > 0.8 { s = max(s, r * 70) }  // forgive speech-to-text slips: "inbocks" -> "Inbox"
       }
+      if s < 40, e.isActionable, soundsLike(query, e.name) { s = 61 }  // "Nickelodeon" for "Nikhil"
     }
     if s == 0 { return 0 }
+    if e.role == "AXHeading" { s -= 25 }  // headings are labels, not things to press
+    // Browser tabs carry page titles, which often repeat what's on the page. Prefer the page.
+    if e.kind == "tab", !(kindHint ?? []).contains("tab") { s -= 10 }
     if e.isActionable { s += 4 }
     if !e.enabled { s -= 20 }
     if let kindHint, kindHint.contains(e.kind) { s += 8 }
@@ -78,7 +124,8 @@ enum Matcher {
   /// The elements most worth showing the model for this request, within the 4,096-token budget.
   static func candidates(for request: String, in snap: Snapshot, limit: Int = 50) -> [Element] {
     let words = tokens(request)
-    let pool = snap.elements.filter { ($0.isActionable && $0.enabled) || $0.role == "AXHeading" }
+    // Only things that can be pressed or typed into: the model kept choosing headings.
+    let pool = snap.elements.filter { $0.isActionable && $0.enabled }
     func relevance(_ e: Element) -> Double {
       var r = 0.0
       let n = Set(tokens(e.name))
@@ -103,6 +150,35 @@ enum Matcher {
       if ranked.count >= limit { break }
     }
     return ranked
+  }
+
+  /// The items of the main list on screen, top to bottom, for "the second result".
+  /// Uses rows if there are any; otherwise the biggest stack of same-sized controls,
+  /// which is how web pages draw lists (search results, accounts, emails).
+  static func listItems(in snap: Snapshot, noun: String) -> [Element] {
+    var word = normalize(noun).split(separator: " ").last.map(String.init) ?? ""
+    if word.hasSuffix("s"), word.count > 3 { word.removeLast() }
+    var pool = snap.elements.filter {
+      $0.isActionable && $0.enabled && !$0.isTextInput && !["AXMenuBarItem", "AXMenuItem"].contains($0.role) && $0.frame.width > 1
+    }
+    let byPosition: (Element, Element) -> Bool = { abs($0.frame.minY - $1.frame.minY) > 4 ? $0.frame.minY < $1.frame.minY : $0.frame.minX < $1.frame.minX }
+    if let kinds = kindWords[word] { return pool.filter { kinds.contains($0.kind) }.sorted(by: byPosition) }
+    // Named items first: "the first Sam email" → items mentioning Sam.
+    let specific = tokens(noun).filter { !generic.contains($0) && $0.count > 2 }
+    if !specific.isEmpty {
+      let named = pool.filter { e in specific.contains { normalize(e.name).contains($0) } }
+      if !named.isEmpty { pool = named }
+    }
+    let rows = pool.filter { $0.role == "AXRow" || $0.role == "AXCell" }
+    if rows.count >= 2 { return rows.sorted(by: byPosition) }
+    var groups: [String: [Element]] = [:]
+    for e in pool {
+      groups["\(e.role)|\(Int(e.frame.minX / 6))|\(Int(e.frame.width / 6))", default: []].append(e)
+    }
+    let best = groups.values.filter { $0.count >= 2 }.max { a, b in
+      a.count != b.count ? a.count < b.count : a[0].frame.width < b[0].frame.width
+    }
+    return (best ?? pool).sorted(by: byPosition)
   }
 
   static func similarity(_ a: String, _ b: String) -> Double {

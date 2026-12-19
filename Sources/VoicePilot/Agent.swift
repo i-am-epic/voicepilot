@@ -80,10 +80,24 @@ final class Agent {
           if i < intents.count - 1 || index < parts.count - 1 { try? await Task.sleep(for: .milliseconds(250)) }
         }
       case .model(let piece):
-        usedModel = true
         guard brain.available else { report(brain.unavailableReason); return }
-        log("🧠 for the model: \"\(piece)\"")
         do {
+          // "Continue with Google": if it's the name of something on screen, just press it.
+          if !Brain.isQuestion(piece), piece.split(separator: " ").count <= 6, let snap = try? freshSnapshot() {
+            let (hit, _) = Matcher.best(piece, in: snap)
+            // The name must account for every word said, so "reply to Sam saying thanks" never just presses Reply.
+            let said = Matcher.tokens(piece).filter { !["the", "a", "an", "on", "button", "link"].contains($0) }
+            let nameWords = Set(Matcher.tokens(hit?.element.name ?? ""))
+            let covered = said.allSatisfy { nameWords.contains($0) } || Matcher.soundsLike(piece, hit?.element.name ?? "")
+            if let hit, hit.element.isActionable, hit.score >= 60, covered {
+              log(String(format: "⚡︎ \"%@\" is on screen (match %.0f), pressing it", piece, hit.score))
+              try await confirmIfRisky("click \"\(hit.element.name)\" in \(snap.appName)", name: hit.element.name)
+              if hit.element.isTextInput { _ = AX.focus(hit.element) } else { try await press(hit.element, in: snap) }
+              continue
+            }
+          }
+          usedModel = true
+          log("🧠 for the model: \"\(piece)\"")
           if Brain.isQuestion(piece) {
             let snap = try freshSnapshot()
             ui?.status("Reading the screen…")
@@ -124,6 +138,16 @@ final class Agent {
       let plan = try await brain.plan(request: request, snap: snap, history: history)
       log(String(format: "🧠 model %.0f ms: %@", plan.ms, plan.raw.replacingOccurrences(of: "\n", with: " ")))
       if plan.steps.isEmpty { say("I'm not sure how to do that here."); return }
+      // A short request names a thing ("Continue with Google"). If the model's pick shares
+      // no word or sound with it, the thing isn't on screen: say so instead of clicking a guess.
+      let said = Matcher.tokens(request).filter { !Matcher.generic.contains($0) }
+      if round == 1, said.count <= 4, let first = plan.steps.first, first.action == "click", let t = first.target {
+        let name = Set(Matcher.tokens(t.name))
+        if !said.contains(where: { w in name.contains { $0.hasPrefix(w) || w.hasPrefix($0) } }) && !Matcher.soundsLike(request, t.name) {
+          log("  model picked \"\(t.name)\", unrelated to the request; not clicking")
+          throw Failure("I can't see \"\(request)\" in \(snap.appName).")
+        }
+      }
       for step in plan.steps {
         if cancelled { return }
         guard let intent = intent(for: step) else { continue }
@@ -141,7 +165,7 @@ final class Agent {
 
   private func intent(for step: Brain.Step) -> Intent? {
     switch step.action {
-    case "click": return step.target.map { .click($0.name) }
+    case "click": return step.target.flatMap { $0.isActionable ? .click($0.name) : nil }
     case "type":
       if let t = step.target, t.isTextInput { return .typeInto(field: t.name, text: step.text) }
       // Not a field (the model named a row or heading): type where the cursor is.
@@ -260,6 +284,18 @@ final class Agent {
         }
       }
       perform("Type \"\(text.prefix(40))\"") { Input.type(text) }
+
+    case .nth(let k, let noun):
+      let snap = try freshSnapshot()
+      let items = Matcher.listItems(in: snap, noun: noun)
+      let what = noun.isEmpty ? "items" : noun
+      guard !items.isEmpty else { throw Failure("I can't see a list of \(what) here.") }
+      let i = k == -1 ? items.count - 1 : k - 1
+      guard i < items.count else { throw Failure("I only see \(items.count) \(what).") }
+      let target = items[i]
+      log("  list of \(items.count): " + items.prefix(5).map { "\"\($0.name.prefix(30))\"" }.joined(separator: ", "))
+      try await confirmIfRisky("click \"\(target.name)\" in \(snap.appName)", name: target.name)
+      try await press(target, in: snap)
 
     case .calculate(let expr):
       if AX.frontApp()?.bundleIdentifier != "com.apple.calculator" {
